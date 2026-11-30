@@ -1,0 +1,45 @@
+{% extends 'base.html' %}
+{% load static %}
+
+{% block conteudo %}
+<section class="section-card" id="indicadores">
+  <div class="section-card-header"><h2>SIG — Indicadores gerenciais</h2><span>Vendas em {{ mes_atual }}</span></div>
+  <div class="section-card-body"><div class="stats-grid">
+    <article class="stat-card"><div class="stat-icon blue">📦</div><div class="stat-body"><div class="stat-value">{{ total_produtos }}</div><div class="stat-label">Produtos cadastrados</div></div></article>
+    <article class="stat-card"><div class="stat-icon green">🧺</div><div class="stat-body"><div class="stat-value">{{ estoque_total }}</div><div class="stat-label">Unidades em estoque</div></div></article>
+    <article class="stat-card"><div class="stat-icon yellow">⚠️</div><div class="stat-body"><div class="stat-value">{{ produtos_estoque_baixo|length }}</div><div class="stat-label">Produtos com até 5 unidades</div></div></article>
+    <article class="stat-card"><div class="stat-icon purple">👥</div><div class="stat-body"><div class="stat-value">{{ total_clientes }}</div><div class="stat-label">Clientes cadastrados</div></div></article>
+    <article class="stat-card"><div class="stat-icon green">💰</div><div class="stat-body"><div class="stat-value">R$ {{ vendas_mes_total|floatformat:2 }}</div><div class="stat-label">Vendido no mês</div></div></article>
+    <article class="stat-card"><div class="stat-icon blue">🧾</div><div class="stat-body"><div class="stat-value">{{ vendas_mes_quantidade }}</div><div class="stat-label">Vendas finalizadas no mês</div></div></article>
+    <article class="stat-card"><div class="stat-icon yellow">💳</div><div class="stat-body"><div class="stat-value">R$ {{ total_fiado|floatformat:2 }}</div><div class="stat-label">Saldo fiado dos clientes</div></div></article>
+  </div></div>
+</section>
+<section class="section-card" id="indicadores-graficos">
+  <div class="section-card-header"><h2>SAD — Gráficos para apoiar decisões</h2><span>Dados de vendas e situação atual</span></div>
+  <div class="section-card-body charts-grid">
+    <div class="chart-panel"><h3>Vendas finalizadas — últimos 30 dias</h3><canvas id="vendasChart" aria-label="Vendas diárias nos últimos 30 dias"></canvas></div>
+    <div class="chart-panel"><h3>Produtos mais vendidos</h3><canvas id="produtosChart" aria-label="Produtos mais vendidos"></canvas></div>
+    <div class="chart-panel"><h3>Formas de pagamento no mês</h3><canvas id="pagamentosChart" aria-label="Vendas por forma de pagamento"></canvas></div>
+    <div class="chart-panel"><h3>Situação das vendas</h3><canvas id="situacoesChart" aria-label="Vendas por situação"></canvas></div>
+  </div>
+</section>
+<section class="section-card"><div class="section-card-header"><h2>Estoque baixo e clientes com saldo fiado</h2></div>
+  <div class="section-card-body decision-grid">
+    <div><h3>Produtos com até 5 unidades</h3><div class="table-wrap"><table><thead><tr><th>Produto</th><th>Quantidade</th></tr></thead><tbody>{% for produto in produtos_estoque_baixo %}<tr><td>{{ produto.nome }}</td><td>{{ produto.quantidade }}</td></tr>{% empty %}<tr><td colspan="2">Nenhum produto nesta faixa.</td></tr>{% endfor %}</tbody></table></div></div>
+    <div><h3>Maiores saldos fiado</h3><div class="table-wrap"><table><thead><tr><th>Cliente</th><th>Saldo</th></tr></thead><tbody>{% for cliente in clientes_devedores %}<tr><td>{{ cliente.nome }}</td><td>R$ {{ cliente.saldo_fiado|floatformat:2 }}</td></tr>{% empty %}<tr><td colspan="2">Nenhum saldo pendente.</td></tr>{% endfor %}</tbody></table></div></div>
+  </div>
+</section>
+{% include 'componentes/produtos.html' %}
+{% include 'componentes/clientes.html' %}
+{% include 'componentes/vencimento_produtos.html' %}
+{% include 'componentes/relatorios.html' %}
+{% endblock %}
+
+{% block scripts %}
+<script src="{% static 'js/formulario.js' %}"></script><script src="{% static 'js/cliente.js' %}"></script>
+<script src="{% static 'js/produtos.js' %}"></script><script src="{% static 'js/vencimento.js' %}"></script>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.8/dist/chart.umd.min.js"></script>
+{{ vendas_por_dia_json|json_script:"vendas-por-dia" }}{{ produtos_mais_vendidos_json|json_script:"produtos-mais-vendidos" }}
+{{ pagamentos_json|json_script:"pagamentos" }}{{ situacoes_json|json_script:"situacoes" }}
+<script src="{% static 'js/indicadores.js' %}"></script>
+{% endblock %}
