@@ -94,6 +94,14 @@ a { text-decoration: none; color: inherit; }
 .section-card-header { padding: 1.25rem 1.5rem; border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: .75rem; }
 .section-card-header h2 { font-size: 1rem; font-weight: 700; }
 .section-card-body { padding: 1.5rem; }
+.charts-grid, .decision-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 1.25rem; }
+.chart-panel { min-width: 0; padding: 1rem; border: 1px solid var(--border); border-radius: var(--radius); }
+.chart-panel h3, .decision-grid h3 { margin-bottom: .8rem; font-size: .92rem; }
+.chart-panel canvas { width: 100%; max-height: 300px; }
+.report-filters { display: flex; align-items: end; flex-wrap: wrap; gap: .75rem; margin-bottom: 1.25rem; }
+.report-filters label { display: grid; gap: .35rem; font-size: .8rem; font-weight: 600; }
+.report-filters input { padding: .55rem .75rem; border: 1px solid var(--border); border-radius: var(--radius); font: inherit; }
+@media (max-width: 700px) { .charts-grid, .decision-grid { grid-template-columns: 1fr; } }
 
 /* ── TABLE TOOLBAR ── */
 .table-toolbar { display: flex; gap: .75rem; align-items: center; flex-wrap: wrap; margin-bottom: 1.25rem; }

@@ -9,6 +9,8 @@ urlpatterns = [
 
     path('cadastro/', cadastro, name='cadastro'),
     path('dashboard/', dashboard, name='dashboard'),
+    path('relatorios/', relatorios, name='relatorios'),
+    path('relatorios/csv/', relatorio_csv, name='relatorio_csv'),
 
     path('produtos/cadastrar/', cadastrar_produto, name='cadastrar_produto'),
     path("produtos/excluir/<int:id>/", excluir_produto,name="excluir_produto"),

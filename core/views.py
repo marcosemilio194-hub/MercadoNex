@@ -2,14 +2,19 @@ from django.shortcuts import render, redirect, get_object_or_404
 from django.contrib.auth import authenticate, login, logout
 from django.contrib.auth.models import User
 from django.contrib.auth.decorators import login_required
-from django.http import JsonResponse
+from django.http import JsonResponse, HttpResponse
 from django.contrib import messages
 from django.db import IntegrityError
+from django.db.models import Sum, Count
+from django.utils import timezone
+from datetime import timedelta
+import csv
+import json
 
 from rest_framework.decorators import api_view
 from drf_spectacular.utils import extend_schema, OpenApiParameter, OpenApiTypes
 
-from .models import Produto, Cliente
+from .models import Produto, Cliente, Venda, ItemVenda, Estoque
 
 
 def inicial(request):
@@ -84,15 +89,119 @@ def cadastro(request):
 def dashboard(request):
     produtos = Produto.objects.all().order_by("-id")
     clientes = Cliente.objects.all().order_by("-id")
+    hoje = timezone.localdate()
+    inicio_mes = hoje.replace(day=1)
+    vendas_finalizadas = Venda.objects.filter(status="FINALIZADA")
+    vendas_mes = vendas_finalizadas.filter(data__date__gte=inicio_mes, data__date__lte=hoje)
+    vendas_30_dias = vendas_finalizadas.filter(data__date__gte=hoje - timedelta(days=29), data__date__lte=hoje)
+
+    vendas_por_dia = []
+    for deslocamento in range(29, -1, -1):
+        dia = hoje - timedelta(days=deslocamento)
+        total = vendas_30_dias.filter(data__date=dia).aggregate(total=Sum("valor_final"))["total"] or 0
+        vendas_por_dia.append({"dia": dia.strftime("%d/%m"), "total": float(total)})
+
+    produtos_mais_vendidos = list(
+        ItemVenda.objects.filter(venda__status="FINALIZADA")
+        .values("produto__nome").annotate(quantidade_vendida=Sum("quantidade"))
+        .order_by("-quantidade_vendida", "produto__nome")[:5]
+    )
+    pagamentos = list(
+        vendas_mes.values("forma_pagamento").annotate(quantidade=Count("id"))
+        .order_by("-quantidade")
+    )
+    situacoes = list(Venda.objects.values("status").annotate(quantidade=Count("id")).order_by("status"))
+    estoque_baixo = Produto.objects.filter(status=True, quantidade__lte=5).order_by("quantidade", "nome")[:10]
 
     return render(
         request,
         "dashboard.html",
         {
             "produtos": produtos,
-            "clientes": clientes
+            "clientes": clientes,
+            "total_produtos": produtos.count(),
+            "estoque_total": produtos.aggregate(total=Sum("quantidade"))["total"] or 0,
+            "produtos_estoque_baixo": estoque_baixo,
+            "total_clientes": clientes.count(),
+            "vendas_mes_total": vendas_mes.aggregate(total=Sum("valor_final"))["total"] or 0,
+            "vendas_mes_quantidade": vendas_mes.count(),
+            "total_fiado": clientes.aggregate(total=Sum("saldo_fiado"))["total"] or 0,
+            "clientes_devedores": clientes.filter(saldo_fiado__gt=0).order_by("-saldo_fiado")[:10],
+            "vendas_por_dia_json": json.dumps(vendas_por_dia),
+            "produtos_mais_vendidos_json": json.dumps([
+                {"nome": item["produto__nome"], "quantidade": item["quantidade_vendida"]}
+                for item in produtos_mais_vendidos
+            ]),
+            "pagamentos_json": json.dumps([
+                {"nome": item["forma_pagamento"] or "Não informado", "quantidade": item["quantidade"]}
+                for item in pagamentos
+            ]),
+            "situacoes_json": json.dumps([
+                {"nome": item["status"], "quantidade": item["quantidade"]}
+                for item in situacoes
+            ]),
+            "mes_atual": hoje.strftime("%m/%Y"),
         }
     )
+
+
+@login_required
+def relatorios(request):
+    tipo = request.GET.get("tipo", "vendas")
+    inicio = request.GET.get("inicio", "")
+    fim = request.GET.get("fim", "")
+    vendas = Venda.objects.all().select_related("cliente").order_by("-data")
+    if inicio:
+        vendas = vendas.filter(data__date__gte=inicio)
+    if fim:
+        vendas = vendas.filter(data__date__lte=fim)
+
+    contexto = {"tipo_relatorio": tipo, "inicio": inicio, "fim": fim}
+    if tipo == "produtos":
+        contexto["linhas"] = Produto.objects.order_by("nome")
+    elif tipo == "estoque":
+        contexto["linhas"] = Produto.objects.order_by("quantidade", "nome")
+    elif tipo == "mais_vendidos":
+        contexto["linhas"] = ItemVenda.objects.filter(venda__status="FINALIZADA").values(
+            "produto__nome", "produto__codigo"
+        ).annotate(quantidade_vendida=Sum("quantidade"), total_vendido=Sum("subtotal")).order_by("-quantidade_vendida")
+    elif tipo == "devedores":
+        contexto["linhas"] = Cliente.objects.filter(saldo_fiado__gt=0).order_by("-saldo_fiado")
+    else:
+        contexto["tipo_relatorio"] = "vendas"
+        contexto["linhas"] = vendas
+    return render(request, "relatorios.html", contexto)
+
+
+@login_required
+def relatorio_csv(request):
+    tipo = request.GET.get("tipo", "vendas")
+    inicio, fim = request.GET.get("inicio", ""), request.GET.get("fim", "")
+    response = HttpResponse(content_type="text/csv; charset=utf-8-sig")
+    response["Content-Disposition"] = f'attachment; filename="relatorio_{tipo}.csv"'
+    writer = csv.writer(response, delimiter=";")
+    if tipo == "produtos":
+        writer.writerow(["Código", "Produto", "Categoria", "Marca", "Preço de venda", "Preço de custo", "Quantidade", "Validade", "Fornecedor", "Ativo"])
+        rows = Produto.objects.order_by("nome").values_list("codigo", "nome", "categoria", "marca", "preco_venda", "preco_custo", "quantidade", "validade", "fornecedor", "status")
+    elif tipo == "estoque":
+        writer.writerow(["Código", "Produto", "Categoria", "Quantidade", "Validade", "Fornecedor", "Ativo"])
+        rows = Produto.objects.order_by("quantidade", "nome").values_list("codigo", "nome", "categoria", "quantidade", "validade", "fornecedor", "status")
+    elif tipo == "mais_vendidos":
+        writer.writerow(["Código", "Produto", "Unidades vendidas", "Valor vendido"])
+        rows = ItemVenda.objects.filter(venda__status="FINALIZADA").values_list("produto__codigo", "produto__nome").annotate(unidades=Sum("quantidade"), total=Sum("subtotal")).order_by("-unidades")
+    elif tipo == "devedores":
+        writer.writerow(["Cliente", "CPF", "Telefone", "E-mail", "Saldo fiado", "Limite fiado"])
+        rows = Cliente.objects.filter(saldo_fiado__gt=0).order_by("-saldo_fiado").values_list("nome", "cpf", "telefone", "email", "saldo_fiado", "limite_fiado")
+    else:
+        writer.writerow(["Venda", "Data", "Cliente", "Status", "Forma de pagamento", "Total", "Desconto", "Valor final"])
+        qs = Venda.objects.select_related("cliente").order_by("-data")
+        if inicio:
+            qs = qs.filter(data__date__gte=inicio)
+        if fim:
+            qs = qs.filter(data__date__lte=fim)
+        rows = ((v.id, timezone.localtime(v.data).strftime("%d/%m/%Y %H:%M"), v.cliente.nome if v.cliente else "Consumidor não identificado", v.get_status_display(), v.get_forma_pagamento_display() or "Não informado", v.total, v.desconto, v.valor_final) for v in qs)
+    writer.writerows(rows)
+    return response
 
 
 @extend_schema(
